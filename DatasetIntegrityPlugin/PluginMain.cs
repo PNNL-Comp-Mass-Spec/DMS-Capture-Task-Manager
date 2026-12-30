@@ -788,7 +788,7 @@ namespace DatasetIntegrityPlugin
         /// <param name="dataFilePath">Data file path</param>
         /// <param name="logMessages">Output: log messages found in the data file (keys are the log message text and values are additional information)</param>
         /// <returns>True if successful, false if an exception</returns>
-        private static bool ExamineThermoRawFileLogs(string dataFilePath, out Dictionary<string, AcquisitionMessageInfo> logMessages)
+        private bool ExamineThermoRawFileLogs(string dataFilePath, out Dictionary<string, AcquisitionMessageInfo> logMessages)
         {
             logMessages = new Dictionary<string, AcquisitionMessageInfo>();
 
@@ -857,7 +857,9 @@ namespace DatasetIntegrityPlugin
             }
             catch (Exception ex)
             {
-                LogError("Error in ExamineThermoRawFileLogs: " + ex.Message, ex);
+                mRetData.EvalMsg = string.Format("Error in ExamineThermoRawFileLog: {0}", ex.Message);
+                mRetData.EvalCode = EnumEvalCode.EVAL_CODE_FAILED;
+                LogError(mRetData.EvalMsg, ex);
                 return false;
             }
         }
@@ -1757,111 +1759,133 @@ namespace DatasetIntegrityPlugin
         /// </param>
         private EnumCloseOutType TestThermoRawFile(string dataFilePath, float minFileSizeKB, float maxFileSizeMB, bool openRawFileIfTooSmall)
         {
-            // Verify file exists in storage directory
-            if (!File.Exists(dataFilePath))
+            try
             {
-                // File not found; look for alternate extensions
-                var alternateExtensions = new List<string>();
-                var alternateFound = false;
-
-                alternateExtensions.Add("mgf");
-                alternateExtensions.Add("mzXML");
-                alternateExtensions.Add("mzML");
-
-                foreach (var altExtension in alternateExtensions)
+                // Verify file exists in storage directory
+                if (!File.Exists(dataFilePath))
                 {
-                    var dataFilePathAlt = Path.ChangeExtension(dataFilePath, altExtension);
+                    // File not found; look for alternate extensions
+                    var alternateExtensions = new List<string>();
+                    var alternateFound = false;
 
-                    if (File.Exists(dataFilePathAlt))
+                    alternateExtensions.Add("mgf");
+                    alternateExtensions.Add("mzXML");
+                    alternateExtensions.Add("mzML");
+
+                    foreach (var altExtension in alternateExtensions)
                     {
-                        mRetData.EvalMsg = "Raw file not found, but ." + altExtension + " file exists";
-                        LogMessage(mRetData.EvalMsg);
-                        minFileSizeKB = 25;
-                        maxFileSizeMB = RAW_FILE_MAX_SIZE_MB_ORBITRAP;
-                        dataFilePath = dataFilePathAlt;
-                        alternateFound = true;
-                        openRawFileIfTooSmall = false;
-                        break;
-                    }
-                }
+                        var dataFilePathAlt = Path.ChangeExtension(dataFilePath, altExtension);
 
-                if (!alternateFound)
-                {
-                    mRetData.EvalMsg = "Data file " + dataFilePath + " not found";
-                    LogError(mRetData.EvalMsg);
-                    return EnumCloseOutType.CLOSEOUT_FAILED;
-                }
-            }
-
-            // Get size of data file
-            var dataFileSizeKB = GetFileSize(dataFilePath);
-
-            // Check min size
-            if (dataFileSizeKB < minFileSizeKB)
-            {
-                var validFile = false;
-
-                if (openRawFileIfTooSmall)
-                {
-                    try
-                    {
-                        using var reader = new XRawFileIO(dataFilePath);
-
-                        RegisterEvents(reader);
-
-                        var scanCount = reader.GetNumScans();
-
-                        if (scanCount > 0)
+                        if (File.Exists(dataFilePathAlt))
                         {
-                            var dataCount = reader.GetScanData2D(1, out _);
-
-                            if (dataCount > 0)
-                            {
-                                validFile = true;
-                            }
+                            mRetData.EvalMsg = "Raw file not found, but ." + altExtension + " file exists";
+                            LogMessage(mRetData.EvalMsg);
+                            minFileSizeKB = 25;
+                            maxFileSizeMB = RAW_FILE_MAX_SIZE_MB_ORBITRAP;
+                            dataFilePath = dataFilePathAlt;
+                            alternateFound = true;
+                            openRawFileIfTooSmall = false;
+                            break;
                         }
                     }
-                    catch (Exception ex)
+
+                    if (!alternateFound)
                     {
-                        LogError("Exception opening .Raw file: " + ex.Message, ex);
-                        validFile = false;
+                        mRetData.EvalMsg = "Data file " + dataFilePath + " not found";
+                        LogError(mRetData.EvalMsg);
+                        return EnumCloseOutType.CLOSEOUT_FAILED;
                     }
                 }
 
-                if (!validFile)
+                // Get size of data file
+                var dataFileSizeKB = GetFileSize(dataFilePath);
+
+                // Check min size
+                if (dataFileSizeKB < minFileSizeKB)
                 {
-                    ReportFileSizeTooSmall("Data", dataFilePath, dataFileSizeKB, minFileSizeKB);
+                    var validFile = false;
+
+                    if (openRawFileIfTooSmall)
+                    {
+                        try
+                        {
+                            using var reader = new XRawFileIO(dataFilePath);
+
+                            RegisterEvents(reader);
+
+                            var scanCount = reader.GetNumScans();
+
+                            if (scanCount > 0)
+                            {
+                                var dataCount = reader.GetScanData2D(1, out _);
+
+                                if (dataCount > 0)
+                                {
+                                    validFile = true;
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            mRetData.EvalMsg = string.Format("Exception opening .Raw file in TestThermoRawFile: {0}", ex.Message);
+                            mRetData.EvalCode = EnumEvalCode.EVAL_CODE_FAILED;
+                            LogError(mRetData.EvalMsg, ex);
+                            validFile = false;
+                        }
+                    }
+
+                    if (!validFile)
+                    {
+                        ReportFileSizeTooSmall("Data", dataFilePath, dataFileSizeKB, minFileSizeKB);
+                        return EnumCloseOutType.CLOSEOUT_FAILED;
+                    }
+                }
+
+                // Check max size
+                if (dataFileSizeKB > maxFileSizeMB * 1024)
+                {
+                    ReportFileSizeTooLarge("Data", dataFilePath, dataFileSizeKB, maxFileSizeMB * 1024);
                     return EnumCloseOutType.CLOSEOUT_FAILED;
                 }
             }
-
-            // Check max size
-            if (dataFileSizeKB > maxFileSizeMB * 1024)
+            catch (Exception ex)
             {
-                ReportFileSizeTooLarge("Data", dataFilePath, dataFileSizeKB, maxFileSizeMB * 1024);
+                mRetData.EvalMsg = string.Format("Error validating the file size in TestThermoRawFile: {0}", ex.Message);
+                mRetData.EvalCode = EnumEvalCode.EVAL_CODE_FAILED;
+                LogError(mRetData.EvalMsg, ex);
                 return EnumCloseOutType.CLOSEOUT_FAILED;
             }
 
-            // Check for warnings or errors in the status log and error log
-            var success = ExamineThermoRawFileLogs(dataFilePath, out var logMessages);
-
-            if (!success)
+            try
             {
-                return EnumCloseOutType.CLOSEOUT_FAILED;
-            }
+                // Check for warnings or errors in the status log and error log
+                var success = ExamineThermoRawFileLogs(dataFilePath, out var logMessages);
 
-            if (logMessages.Count > 0)
-            {
-                var dbSuccess = StoreAcquisitionLogMessagesInDatabase(logMessages);
-
-                if (!dbSuccess)
+                if (!success)
                 {
                     return EnumCloseOutType.CLOSEOUT_FAILED;
                 }
-            }
 
-            // If we got to here, everything was OK
-            return EnumCloseOutType.CLOSEOUT_SUCCESS;
+                if (logMessages.Count > 0)
+                {
+                    var dbSuccess = StoreAcquisitionLogMessagesInDatabase(logMessages);
+
+                    if (!dbSuccess)
+                    {
+                        return EnumCloseOutType.CLOSEOUT_FAILED;
+                    }
+                }
+
+                // If we got to here, everything was OK
+                return EnumCloseOutType.CLOSEOUT_SUCCESS;
+            }
+            catch (Exception ex)
+            {
+                mRetData.EvalMsg = string.Format("Error storing Thermo raw file warnings/errors in the DB (in TestThermoRawFile): {0}", ex.Message);
+                mRetData.EvalCode = EnumEvalCode.EVAL_CODE_FAILED;
+                LogError(mRetData.EvalMsg, ex);
+                return EnumCloseOutType.CLOSEOUT_FAILED;
+            }
         }
 
         /// <summary>
