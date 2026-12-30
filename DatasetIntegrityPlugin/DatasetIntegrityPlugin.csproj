@@ -30,7 +30,7 @@
     <PackageReference Include="PRISMWin-Library" Version="1.1.24" />
     <PackageReference Include="System.Data.SQLite.Core" Version="1.0.118" />
     <PackageReference Include="ThermoRawFileReader" Version="4.2.67" />
-    <PackageReference Include="UIMFLibrary" Version="3.8.30" />
+    <PackageReference Include="UIMFLibrary" Version="3.8.31" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="CTM_Shared">
